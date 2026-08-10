@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#07111e" />
+  <meta name="description" content="Élő Nap- és Hold-tranzit előrejelző repülőgépekhez." />
+  <title>SkyTransit — Nap/Hold repülő-tranzit</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <script defer src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="stars"></div>
+  <header class="topbar">
+    <div>
+      <div class="brand"><span class="brand-mark">◐</span> SkyTransit</div>
+      <div class="subtitle">élő Nap + Hold repülőgép-tranzit előrejelző</div>
+    </div>
+    <div class="status-wrap">
+      <span id="liveDot" class="dot idle"></span>
+      <span id="liveText">helyzetre vár</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="hero panel">
+      <div class="hero-left">
+        <div class="eyebrow">KÖVETKEZŐ LEHETSÉGES TRANZIT</div>
+        <div id="nextTarget" class="target-line"><span class="moon-glyph">◐</span> Nincs adat</div>
+        <div id="countdown" class="countdown">--:--</div>
+        <div id="nextMeta" class="next-meta">Engedélyezd a helymeghatározást az induláshoz.</div>
+        <div class="actions">
+          <button id="locateBtn" class="primary">GPS használata</button>
+          <button id="refreshBtn" class="secondary">Frissítés</button>
+          <button id="soundBtn" class="secondary">🔔 Hang: be</button>
+        </div>
+      </div>
+      <div class="sky-dial-wrap">
+        <canvas id="skyDial" width="420" height="420" aria-label="Égbolt iránytű"></canvas>
+        <div class="dial-caption">aktuális célpont és legjobb jelölt iránya</div>
+      </div>
+    </section>
+
+    <section class="grid-3">
+      <article class="panel stat">
+        <div class="stat-label">GPS</div>
+        <div id="gpsValue" class="stat-value">—</div>
+        <div id="gpsAcc" class="stat-sub">pontosság: —</div>
+      </article>
+      <article class="panel stat">
+        <div class="stat-label">NAP</div>
+        <div id="sunValue" class="stat-value">—</div>
+        <div id="sunSub" class="stat-sub">azimut / magasság</div>
+      </article>
+      <article class="panel stat">
+        <div class="stat-label">HOLD</div>
+        <div id="moonValue" class="stat-value">—</div>
+        <div id="moonSub" class="stat-sub">azimut / magasság</div>
+      </article>
+    </section>
+
+    <section class="content-grid">
+      <article class="panel candidates">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">JELÖLTEK</div>
+            <h2>Repülők a látómező közelében</h2>
+          </div>
+          <div id="planeCount" class="pill">0 gép</div>
+        </div>
+        <div id="candidateList" class="candidate-list">
+          <div class="empty">Még nincs élő repülőgép-adat.</div>
+        </div>
+      </article>
+
+      <aside class="panel controls">
+        <div class="eyebrow">BEÁLLÍTÁSOK</div>
+        <label>
+          Keresési sugár <b><span id="radiusLabel">100</span> NM</b>
+          <input id="radius" type="range" min="20" max="250" value="100" step="10" />
+        </label>
+        <label>
+          Előrejelzés <b><span id="lookaheadLabel">5</span> perc</b>
+          <input id="lookahead" type="range" min="1" max="10" value="5" step="1" />
+        </label>
+        <label>
+          Találati ráhagyás <b><span id="marginLabel">0.05</span>°</b>
+          <input id="margin" type="range" min="0" max="0.20" value="0.05" step="0.01" />
+        </label>
+        <label>
+          Frissítés <b><span id="intervalLabel">10</span> mp</b>
+          <input id="interval" type="range" min="5" max="30" value="10" step="5" />
+        </label>
+        <div class="info-box">
+          <b>Fotós tipp</b>
+          <span>A jó jelölt nem csak a korongot metszi: magasabban az égen, kisebb légköri remegéssel és stabil pályán a legjobb.</span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel diagnostics">
+      <div class="section-head">
+        <div><div class="eyebrow">RENDSZER</div><h2>Élő diagnosztika</h2></div>
+        <span id="astroBadge" class="pill warn">Astronomy Engine: betöltés…</span>
+      </div>
+      <div class="diag-grid">
+        <div><span>ADS-B forrás</span><b id="provider">—</b></div>
+        <div><span>Utolsó frissítés</span><b id="lastUpdate">—</b></div>
+        <div><span>Számítási mód</span><b>3D ENU + pálya extrapoláció</b></div>
+        <div><span>Riasztás</span><b id="alertState">készenlét</b></div>
+      </div>
+      <p class="fineprint">A tranzit-előrejelzés becslés: az ADS-B helyzet, sebesség, irány és emelkedés/süllyedés alapján rövid távú egyenes pályát feltételez. Forduló, szél, késleltetett pozíció vagy hiányzó ADS-B adat módosíthatja a tényleges áthaladást.</p>
+    </section>
+  </main>
+
+  <footer>SkyTransit · személyes fotós/megfigyelő eszköz · ADS-B: ADSB.lol · égitest-számítás: Astronomy Engine</footer>
+  <script src="/app.js"></script>
+</body>
+</html>

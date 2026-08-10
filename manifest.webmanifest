@@ -1,0 +1,9 @@
+{
+  "name": "SkyTransit — Nap/Hold repülő-tranzit",
+  "short_name": "SkyTransit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050b12",
+  "theme_color": "#07111e",
+  "icons": []
+}
