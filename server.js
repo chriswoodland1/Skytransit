@@ -5,7 +5,7 @@ const path = require('path');
 const { URL } = require('url');
 
 const PORT = Number(process.env.PORT || 8787);
-const PUBLIC = path.join(__dirname, 'public');
+const PUBLIC = __dirname;
 const MAX_RADIUS_NM = 250;
 
 const mime = {
