@@ -1,11 +1,16 @@
 {
   "name": "skytransit-live",
-  "version": "7.0.0-beta.1",
+  "version": "7.1.0-beta.1",
   "private": true,
-  "description": "SkyTransit V7 Beta with protected Pro access",
+  "description": "SkyTransit V7.1 Beta with admin tracking, email alerts and four-language UI",
   "scripts": {
     "start": "node server.js",
     "test": "node tests.js"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "nodemailer": "^9.0.5"
+  }
 }

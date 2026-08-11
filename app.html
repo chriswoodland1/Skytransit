@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#06101b" />
   <meta name="description" content="SkyTransit V7 Beta Pro - élő Nap és Hold repülőgép-tranzit vadász." />
-  <title>SkyTransit V7 Beta Pro</title>
+  <title>SkyTransit V7.1 Beta Pro</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <script defer src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
   <link rel="stylesheet" href="/styles.css?v=7.0.0" />
   <link rel="stylesheet" href="/account.css?v=7.0.0" />
+  <link rel="stylesheet" href="/i18n.css?v=7.1" />
 </head>
 <body>
   <div class="stars"></div>
   <header class="topbar">
-    <div><div class="brand"><span>◐</span> SkyTransit <b>V7 BETA</b></div><div class="subtitle">Transit Hunter · live ADS-B</div></div>
-    <div class="account"><div class="live"><i id="liveDot"></i><span id="liveText">GPS-re vár</span></div><span id="accountName">Beta Access</span><button id="logoutBtn" type="button">Kilépés</button></div>
+    <div><div class="brand"><span>◐</span> SkyTransit <b>V7.1 BETA</b></div><div class="subtitle">Transit Hunter · live ADS-B</div></div>
+    <div class="account"><div class="live"><i id="liveDot"></i><span id="liveText">GPS-re vár</span></div><span id="accountName">Beta Access</span><a id="adminLink" href="/admin" hidden>Admin</a><button id="logoutBtn" type="button">Kilépés</button></div>
   </header>
 
   <main class="app-shell">
@@ -129,7 +130,8 @@
     <button data-tab="settings"><span>⚙</span>Beállítások</button>
   </nav>
 
-  <script src="/session.js?v=7.0.0"></script>
-  <script src="/app.js?v=7.0.0"></script>
+  <script src="/i18n.js?v=7.1"></script>
+  <script src="/session.js?v=7.1"></script>
+  <script src="/app.js?v=7.1"></script>
 </body>
 </html>
