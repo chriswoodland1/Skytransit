@@ -128,7 +128,7 @@ function serveStatic(reqUrl, res) {
     fs.readFile(file, (e, buf) => {
       if (e) return send(res, 500, 'Read error', 'text/plain');
       const ext = path.extname(file).toLowerCase();
-      res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' });
+      res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream', 'Cache-Control': ['.html','.js','.css'].includes(ext) ? 'no-store, max-age=0' : 'public, max-age=3600' });
       res.end(buf);
     });
   });
