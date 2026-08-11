@@ -7,6 +7,7 @@ const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skytransit-v7-'));
 process.env.USER_DATA_FILE = path.join(testDir, 'users.json');
 process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-characters';
 process.env.ADMIN_PASSWORD = 'test-only-admin-password';
+delete process.env.SMTP_HOST; delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
 const { createServer, ADMIN_EMAIL } = require('./server');
 
 const D = Math.PI / 180, R = 180 / Math.PI, RE = 6371000;
@@ -21,15 +22,17 @@ async function run() {
   const server = createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    let response = await fetch(`${base}/`); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7 Beta/);
+    let response = await fetch(`${base}/`); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7\.1 Beta/);
     response = await fetch(`${base}/app`, { redirect: 'manual' }); assert.equal(response.status, 302); assert.equal(response.headers.get('location'), '/beta-access');
+    response = await fetch(`${base}/admin`, { redirect: 'manual' }); assert.equal(response.status, 302); assert.equal(response.headers.get('location'), '/beta-access');
     response = await fetch(`${base}/api/session`); assert.equal(response.status, 401); assert.match(response.headers.get('cache-control'), /no-store/);
     response = await fetch(`${base}/api/aircraft?lat=47&lon=19`); assert.equal(response.status, 401);
 
     response = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ name: 'Beta Tesztelő', email: 'beta@example.com', password: 'long-test-password' }) });
     assert.equal(response.status, 201); const betaCookie = response.headers.get('set-cookie').split(';')[0]; assert.match(response.headers.get('set-cookie'), /HttpOnly/); assert.match(response.headers.get('set-cookie'), /SameSite=Strict/);
-    response = await fetch(`${base}/app`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7 Beta Pro/);
+    response = await fetch(`${base}/app`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7\.1 Beta Pro/);
     response = await fetch(`${base}/api/session`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.equal((await response.json()).user.role, 'beta');
+    response = await fetch(`${base}/api/admin/users`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 403);
     const stored = fs.readFileSync(process.env.USER_DATA_FILE, 'utf8'); assert(!stored.includes('long-test-password')); assert(stored.includes('passwordHash'));
 
     response = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ email: ADMIN_EMAIL, password: 'another-password' }) }); assert.equal(response.status, 403);
@@ -37,9 +40,12 @@ async function run() {
     response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ email: ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD }) });
     assert.equal(response.status, 200); const adminCookie = response.headers.get('set-cookie').split(';')[0];
     response = await fetch(`${base}/api/session`, { headers: { cookie: adminCookie } }); const admin = await response.json(); assert.equal(admin.user.email, ADMIN_EMAIL); assert.equal(admin.user.role, 'admin');
+    response = await fetch(`${base}/admin`, { headers: { cookie: adminCookie } }); assert.equal(response.status, 200); assert.match(await response.text(), /Beta regisztrációk/);
+    response = await fetch(`${base}/api/admin/users`, { headers: { cookie: adminCookie } }); assert.equal(response.status, 200); const overview = await response.json(); assert.equal(overview.total, 1); assert.equal(overview.emailNotifications, false); assert.equal(overview.users[0].email, 'beta@example.com'); assert(!JSON.stringify(overview).includes('passwordHash')); assert(!JSON.stringify(overview).includes('salt'));
+    response = await fetch(`${base}/i18n.js`); assert.equal(response.status, 200); const languagePack = await response.text(); assert.match(languagePack, /Deutsch/); assert.match(languagePack, /Español/); assert.match(languagePack, /English/);
 
     response = await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: { cookie: adminCookie } }); assert.equal(response.status, 200); assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
-    console.log('Math, auth, session and protected route tests passed');
+    console.log('Math, auth, admin, i18n, session and protected route tests passed');
   } finally { await new Promise(resolve => server.close(resolve)); fs.rmSync(testDir, { recursive: true, force: true }); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

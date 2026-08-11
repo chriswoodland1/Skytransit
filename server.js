@@ -3,6 +3,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const { URL } = require('url');
 
 const PORT = Number(process.env.PORT || 8787);
@@ -13,6 +14,7 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const DATA_FILE = process.env.USER_DATA_FILE || path.join(__dirname, 'data', 'users.json');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+let mailTransport = null;
 
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -34,6 +36,7 @@ function send(res, code, body, type = 'application/json; charset=utf-8', headers
 function json(res, code, value, headers) { send(res, code, JSON.stringify(value), undefined, headers); }
 function redirect(res, location) { send(res, 302, '', 'text/plain; charset=utf-8', { Location: location }); }
 function normalizeEmail(value) { return String(value || '').trim().toLowerCase(); }
+function escapeHtml(value) { return String(value || '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character])); }
 function parseCookies(req) {
   return Object.fromEntries(String(req.headers.cookie || '').split(';').map(v => v.trim()).filter(Boolean).map(v => {
     const i = v.indexOf('='); return [decodeURIComponent(i < 0 ? v : v.slice(0, i)), decodeURIComponent(i < 0 ? '' : v.slice(i + 1))];
@@ -88,6 +91,33 @@ async function readBody(req) {
   try { return JSON.parse(raw || '{}'); } catch { throw new Error('INVALID_JSON'); }
 }
 
+function emailConfigured() { return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS); }
+function getMailTransport() {
+  if (!emailConfigured()) return null;
+  if (!mailTransport) mailTransport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 465),
+    secure: String(process.env.SMTP_SECURE || 'true').toLowerCase() === 'true',
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    disableFileAccess: true,
+    disableUrlAccess: true
+  });
+  return mailTransport;
+}
+async function notifyRegistration(user) {
+  const transport = getMailTransport(); if (!transport) return false;
+  const recipient = normalizeEmail(process.env.NOTIFY_EMAIL || ADMIN_EMAIL);
+  const created = new Date(user.createdAt).toLocaleString('hu-HU', { timeZone: process.env.TZ || 'Europe/Budapest' });
+  await transport.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: recipient,
+    subject: 'Új SkyTransit Beta regisztráció',
+    text: `Új felhasználó regisztrált.\n\nNév: ${user.name}\nE-mail: ${user.email}\nIdőpont: ${created}`,
+    html: `<h2>Új SkyTransit Beta regisztráció</h2><p><strong>Név:</strong> ${escapeHtml(user.name)}</p><p><strong>E-mail:</strong> ${escapeHtml(user.email)}</p><p><strong>Időpont:</strong> ${escapeHtml(created)}</p>`
+  });
+  return true;
+}
+
 async function handleRegister(req, res) {
   try {
     const body = await readBody(req); const email = normalizeEmail(body.email); const password = String(body.password || ''); const name = String(body.name || '').trim().slice(0, 80);
@@ -96,9 +126,11 @@ async function handleRegister(req, res) {
     if (password.length < 10 || password.length > 200) return json(res, 400, { error: 'A jelszó legalább 10 karakter legyen.' });
     const users = readUsers(); if (users.some(user => user.email === email)) return json(res, 409, { error: 'Ezzel az e-mail-címmel már van fiók.' });
     const secured = await hashPassword(password);
-    users.push({ email, name: name || email.split('@')[0], salt: secured.salt, passwordHash: secured.hash, role: 'beta', createdAt: new Date().toISOString() });
+    const record = { email, name: name || email.split('@')[0], salt: secured.salt, passwordHash: secured.hash, role: 'beta', createdAt: new Date().toISOString() };
+    users.push(record);
     writeUsers(users);
     const user = { email, name: name || email.split('@')[0], role: 'beta' };
+    notifyRegistration(record).catch(error => console.error('Registration email failed:', error.message));
     return json(res, 201, { user }, { 'Set-Cookie': sessionCookie(createSession(user), req) });
   } catch (error) { return json(res, error.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'A regisztrációs kérés nem feldolgozható.' }); }
 }
@@ -155,7 +187,7 @@ function serveFile(filename, res, cache = false) {
   fs.readFile(file, (error, buffer) => error ? send(res, 404, 'Not found', 'text/plain; charset=utf-8') : send(res, 200, buffer, mime[extension] || 'application/octet-stream', cache ? { 'Cache-Control': 'public, max-age=3600' } : {}));
 }
 function serveStatic(reqUrl, res) {
-  const pathname = decodeURIComponent(reqUrl.pathname); const allowed = new Set(['/styles.css', '/account.css', '/app.js', '/session.js', '/access.css', '/access.js', '/manifest.webmanifest']);
+  const pathname = decodeURIComponent(reqUrl.pathname); const allowed = new Set(['/styles.css', '/account.css', '/app.js', '/session.js', '/access.css', '/access.js', '/i18n.css', '/i18n.js', '/admin.css', '/admin.js', '/manifest.webmanifest']);
   if (!allowed.has(pathname)) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   return serveFile(pathname.slice(1), res, pathname.endsWith('.webmanifest'));
 }
@@ -168,11 +200,18 @@ function createServer() {
     if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') return handleLogin(req, res);
     if (reqUrl.pathname === '/api/auth/logout' && req.method === 'POST') return json(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', req, 0) });
     if (reqUrl.pathname === '/api/session') return session ? json(res, 200, { authenticated: true, user: { email: session.email, name: session.name, role: session.role } }) : json(res, 401, { authenticated: false });
+    if (reqUrl.pathname === '/api/admin/users') {
+      if (!session) return json(res, 401, { error: 'Authentication required' });
+      if (session.role !== 'admin' || session.email !== ADMIN_EMAIL) return json(res, 403, { error: 'Admin access required' });
+      const users = readUsers().map(user => ({ email: user.email, name: user.name, role: user.role || 'beta', createdAt: user.createdAt })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      return json(res, 200, { users, total: users.length, emailNotifications: emailConfigured() });
+    }
     if (reqUrl.pathname === '/api/aircraft') return session ? handleAircraft(reqUrl, res) : json(res, 401, { error: 'Authentication required' });
     if (reqUrl.pathname === '/api/weather') return session ? handleWeather(reqUrl, res) : json(res, 401, { error: 'Authentication required' });
     if (reqUrl.pathname === '/' || reqUrl.pathname === '/index.html') return serveFile('index.html', res);
     if (reqUrl.pathname === '/beta-access') return session ? redirect(res, '/app') : serveFile('beta-access.html', res);
     if (reqUrl.pathname === '/app' || reqUrl.pathname === '/app/') return session ? serveFile('app.html', res) : redirect(res, '/beta-access');
+    if (reqUrl.pathname === '/admin' || reqUrl.pathname === '/admin/') return session?.role === 'admin' && session.email === ADMIN_EMAIL ? serveFile('admin.html', res) : session ? send(res, 403, 'Forbidden', 'text/plain; charset=utf-8') : redirect(res, '/beta-access');
     if (reqUrl.pathname === '/app.html') return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
     return serveStatic(reqUrl, res);
   });
