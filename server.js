@@ -5,7 +5,10 @@ const path = require('path');
 const { URL } = require('url');
 
 const PORT = Number(process.env.PORT || 8787);
-const PUBLIC = __dirname;
+// Serve frontend either from /public (local package layout) or repo root (GitHub/Render layout).
+const PUBLIC = fs.existsSync(path.join(__dirname, 'public', 'index.html'))
+  ? path.join(__dirname, 'public')
+  : __dirname;
 const MAX_RADIUS_NM = 250;
 
 const mime = {

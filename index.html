@@ -28,6 +28,14 @@
     <section class="hero panel">
       <div class="hero-left">
         <div class="eyebrow">KÖVETKEZŐ LEHETSÉGES TRANZIT</div>
+
+        <div class="mode-switch" aria-label="célpont választás">
+          <button id="modeAuto" class="mode-btn active" type="button">Automatikus</button>
+          <button id="modeMoon" class="mode-btn" type="button">🌙 Hold mód</button>
+          <button id="modeSun" class="mode-btn" type="button">☀ Nap mód</button>
+        </div>
+        <div id="modeSummary" class="mode-summary">Választhatsz Hold, Nap vagy automatikus követés között.</div>
+
         <div id="nextTarget" class="target-line"><span class="moon-glyph">◐</span> Nincs adat</div>
         <div id="countdown" class="countdown">--:--</div>
         <div id="nextMeta" class="next-meta">Engedélyezd a helymeghatározást az induláshoz.</div>
@@ -39,8 +47,26 @@
       </div>
       <div class="sky-dial-wrap">
         <canvas id="skyDial" width="420" height="420" aria-label="Égbolt iránytű"></canvas>
-        <div class="dial-caption">aktuális célpont és legjobb jelölt iránya</div>
+        <div class="dial-caption">égbolt nézet · a kijelölt célpont és a repülő várható pályája</div>
       </div>
+    </section>
+
+    <section class="summary-strip">
+      <article class="panel mini-summary">
+        <div class="mini-label">Aktív mód</div>
+        <div id="activeModeCard" class="mini-value">Automatikus</div>
+        <div class="mini-sub">a lista és a gömb nézet ehhez igazodik</div>
+      </article>
+      <article class="panel mini-summary">
+        <div class="mini-label">Következő Hold-jelölt</div>
+        <div id="moonQuick" class="mini-value">—</div>
+        <div id="moonQuickSub" class="mini-sub">nincs adat</div>
+      </article>
+      <article class="panel mini-summary">
+        <div class="mini-label">Következő Nap-jelölt</div>
+        <div id="sunQuick" class="mini-value">—</div>
+        <div id="sunQuickSub" class="mini-sub">nincs adat</div>
+      </article>
     </section>
 
     <section class="grid-3">
@@ -65,8 +91,8 @@
       <article class="panel candidates">
         <div class="section-head">
           <div>
-            <div class="eyebrow">JELÖLTEK</div>
-            <h2>Repülők a látómező közelében</h2>
+            <div class="eyebrow">LEHETSÉGES CÉLPONTOK</div>
+            <h2 id="candidateTitle">Repülők az aktív célponthoz</h2>
           </div>
           <div id="planeCount" class="pill">0 gép</div>
         </div>
@@ -75,28 +101,42 @@
         </div>
       </article>
 
-      <aside class="panel controls">
-        <div class="eyebrow">BEÁLLÍTÁSOK</div>
-        <label>
-          Keresési sugár <b><span id="radiusLabel">100</span> NM</b>
-          <input id="radius" type="range" min="20" max="250" value="100" step="10" />
-        </label>
-        <label>
-          Előrejelzés <b><span id="lookaheadLabel">5</span> perc</b>
-          <input id="lookahead" type="range" min="1" max="10" value="5" step="1" />
-        </label>
-        <label>
-          Találati ráhagyás <b><span id="marginLabel">0.05</span>°</b>
-          <input id="margin" type="range" min="0" max="0.20" value="0.05" step="0.01" />
-        </label>
-        <label>
-          Frissítés <b><span id="intervalLabel">10</span> mp</b>
-          <input id="interval" type="range" min="5" max="30" value="10" step="5" />
-        </label>
-        <div class="info-box">
-          <b>Fotós tipp</b>
-          <span>A jó jelölt nem csak a korongot metszi: magasabban az égen, kisebb légköri remegéssel és stabil pályán a legjobb.</span>
-        </div>
+      <aside class="side-stack">
+        <article class="panel transit-view">
+          <div class="section-head tight">
+            <div>
+              <div class="eyebrow">ELHALADÁSI GÖMB</div>
+              <h2 id="transitTitle">A kiválasztott célpont környezete</h2>
+            </div>
+            <div id="transitBadge" class="pill">nincs jelölt</div>
+          </div>
+          <canvas id="transitCanvas" width="420" height="420" aria-label="Tranzit gömb"></canvas>
+          <div id="transitMeta" class="transit-meta">A kiválasztott Hold- vagy Nap-jelölt várható áthaladása itt jelenik meg animált vonallal.</div>
+        </article>
+
+        <article class="panel controls">
+          <div class="eyebrow">BEÁLLÍTÁSOK</div>
+          <label>
+            Keresési sugár <b><span id="radiusLabel">100</span> NM</b>
+            <input id="radius" type="range" min="20" max="250" value="100" step="10" />
+          </label>
+          <label>
+            Előrejelzés <b><span id="lookaheadLabel">5</span> perc</b>
+            <input id="lookahead" type="range" min="1" max="10" value="5" step="1" />
+          </label>
+          <label>
+            Találati ráhagyás <b><span id="marginLabel">0.05</span>°</b>
+            <input id="margin" type="range" min="0" max="0.20" value="0.05" step="0.01" />
+          </label>
+          <label>
+            Frissítés <b><span id="intervalLabel">10</span> mp</b>
+            <input id="interval" type="range" min="5" max="30" value="10" step="5" />
+          </label>
+          <div class="info-box">
+            <b>Fotós tipp</b>
+            <span>Hold módban a sötét háttér miatt könnyebb a kontúr, Nap módban nagyobb a fényterhelés — mindig használj megfelelő napszűrőt és óvd a szenzort/szemet.</span>
+          </div>
+        </article>
       </aside>
     </section>
 
@@ -108,7 +148,7 @@
       <div class="diag-grid">
         <div><span>ADS-B forrás</span><b id="provider">—</b></div>
         <div><span>Utolsó frissítés</span><b id="lastUpdate">—</b></div>
-        <div><span>Számítási mód</span><b>3D ENU + pálya extrapoláció</b></div>
+        <div><span>Számítási mód</span><b id="calcMode">külön Hold / Nap elemzés</b></div>
         <div><span>Riasztás</span><b id="alertState">készenlét</b></div>
       </div>
       <p class="fineprint">A tranzit-előrejelzés becslés: az ADS-B helyzet, sebesség, irány és emelkedés/süllyedés alapján rövid távú egyenes pályát feltételez. Forduló, szél, késleltetett pozíció vagy hiányzó ADS-B adat módosíthatja a tényleges áthaladást.</p>
