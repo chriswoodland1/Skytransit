@@ -1,49 +1,52 @@
-# SkyTransit
+# SkyTransit V5 Pro
 
-Webes, mobilbarát Nap/Hold repülőgép-tranzit előrejelző.
+SkyTransit V5 Pro is a mobile-first web app for predicting short-term aircraft transits across the Moon or Sun using live ADS-B data and the observer's GPS position.
 
-## Mit tud?
+## Included
 
-- GPS pozíció a böngészőből.
-- Élő repülőgép-adat az ADSB.lol API-ból.
-- Nap és Hold azimut/magasság az Astronomy Engine segítségével.
-- A repülőgépek rövid távú pálya-extrapolációja ground speed + track + vertical rate alapján.
-- 3D WGS84/ECEF -> lokális ENU átszámítás, majd szögeltérés a Nap/Hold középpontjától.
-- 0,1 másodperces finomítás a legjobb tranzit-idő körül.
-- Találat / közeli jelölt lista, visszaszámláló, hangriasztás.
-- Állítható keresési sugár, előrejelzési idő, találati ráhagyás, frissítési periódus.
-- PWA manifest, mobilon kezdőképernyőre tehető (HTTPS-en).
+- Moon / Sun / automatic target mode
+- Live ADS-B aircraft feed through ADSB.lol
+- Sun and Moon horizontal coordinates with Astronomy Engine
+- Animated sky dial and transit-sphere visualization
+- Live Leaflet / OpenStreetMap radar with aircraft and projected tracks
+- Perfect Spot estimate: suggested movement direction/distance for a more central transit
+- Photo Pro settings: focal length, sensor size, estimated apparent aircraft size and frame coverage
+- 0-100 intelligence score based on alignment, elevation, ADS-B freshness, range, trajectory stability and weather
+- Open-Meteo cloud cover, visibility and wind integration
+- Saved photo spots using browser local storage
+- Transit history using browser local storage
+- Sound alert for imminent predicted hits
 
-## Indítás
+## Important
 
-Node.js 18+ szükséges. Nincs npm függőség.
+Aircraft movement is extrapolated from the latest ADS-B position, ground speed, track and vertical rate. Turns, wind, delayed ADS-B messages, missing data and GPS error can move the real transit away from the predicted line. Perfect Spot is therefore an estimate, not a surveying-grade position.
+
+Never observe or photograph the Sun through optical equipment without a proper certified solar filter intended for the equipment being used.
+
+## Run locally
+
+Requires Node.js 18+.
 
 ```bash
 npm start
 ```
 
-Ezután: `http://localhost:8787`
+Open `http://localhost:8787`.
 
-A GPS böngészőben localhoston működik. Internetes telepítésnél HTTPS kötelező a geolocation miatt.
+## Render deployment
 
-## Élő adat
+Use a Render **Web Service**.
 
-A szerver proxyzza ezt a nyílt végpontot:
+- Language: Node
+- Build command: `npm install`
+- Start command: `npm start`
+- Root Directory: blank when these files are in the repository root
 
-`https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{radius}`
+The server respects Render's `PORT` environment variable automatically.
 
-A proxy azért van, hogy a böngészős CORS ne legyen gond, és később könnyű legyen API-kulcsot vagy másik szolgáltatót bekötni.
+## Data sources
 
-## Pontossági megjegyzés
-
-Ez fotós/megfigyelő előrejelző, nem légiforgalmi eszköz. A rövid távú jóslat egyenes pályát feltételez. Forduló, szél, ADS-B késés vagy pontatlan/missing track/vertical-rate miatt a tényleges tranzit eltolódhat. A legjobb találatok tipikusan az esemény előtti utolsó 30-90 másodpercben erősödnek meg.
-
-## Telepítés publikus URL-re
-
-Bármely Node.js host jó (Render, Railway, Fly.io, VPS, saját NAS). Start command: `npm start`, port: a host által adott `PORT` env változó automatikusan támogatott.
-
-## Források / licencek
-
-- ADSB.lol adatok: ODbL; használat előtt a szolgáltató aktuális feltételeit ellenőrizd.
-- Astronomy Engine: MIT.
-- SkyTransit appkód: saját projektalap, szabadon továbbfejleszthető személyes használatra.
+- Aircraft: ADSB.lol
+- Weather: Open-Meteo
+- Astronomy: Astronomy Engine
+- Map: Leaflet + OpenStreetMap tiles

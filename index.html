@@ -9,6 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <script defer src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -49,6 +50,29 @@
         <canvas id="skyDial" width="420" height="420" aria-label="Égbolt iránytű"></canvas>
         <div class="dial-caption">égbolt nézet · a kijelölt célpont és a repülő várható pályája</div>
       </div>
+    </section>
+
+    <section class="pro-grid">
+      <article class="panel pro-card">
+        <div class="eyebrow">PRO FOTÓS MÓD</div>
+        <div class="pro-controls">
+          <label>Fókusztáv <b><span id="focalLabel">600</span> mm</b><input id="focal" type="range" min="100" max="1200" step="50" value="600"></label>
+          <label>Szenzor <select id="sensor"><option value="36">Full frame</option><option value="23.5" selected>APS-C</option><option value="17.3">Micro 4/3</option></select></label>
+          <label>Célminőség <select id="qualityTarget"><option value="center">Középre célzás</option><option value="edge">Korong érintése is jó</option></select></label>
+        </div>
+        <div id="photoAdvice" class="photo-advice">A legjobb jelölt fotós becslése itt jelenik meg.</div>
+      </article>
+      <article class="panel pro-card weather-card">
+        <div class="eyebrow">IDŐJÁRÁS / LÁTHATÓSÁG</div>
+        <div class="weather-main"><b id="weatherScore">—</b><span id="weatherText">GPS után töltődik</span></div>
+        <div class="weather-metrics"><span>☁ <b id="cloudValue">—</b></span><span>👁 <b id="visibilityValue">—</b></span><span>💨 <b id="windValue">—</b></span></div>
+      </article>
+      <article class="panel pro-card spot-card">
+        <div class="eyebrow">PERFECT SPOT</div>
+        <div id="spotMain" class="spot-main">—</div>
+        <div id="spotSub" class="spot-sub">Megbecsüljük, merre érdemes elmozdulni a középpontos tranzithoz.</div>
+        <button id="saveSpotBtn" class="secondary small-btn" type="button">★ Hely mentése</button>
+      </article>
     </section>
 
     <section class="summary-strip">
@@ -140,6 +164,30 @@
       </aside>
     </section>
 
+    <section class="panel radar-panel">
+      <div class="section-head">
+        <div><div class="eyebrow">V4 ÉLŐ RADAR</div><h2>Repülőgépek, előrevetített pályák és Perfect Spot</h2></div>
+        <div class="radar-actions"><button id="centerMapBtn" class="secondary small-btn" type="button">◎ Saját hely</button><button id="toggleAllPlanesBtn" class="secondary small-btn" type="button">Minden gép: be</button></div>
+      </div>
+      <div id="map" class="map"></div>
+      <div class="map-legend"><span>🔵 normál gép</span><span>🌙 Hold-jelölt</span><span>☀ Nap-jelölt</span><span>🎯 javasolt fotóhely</span></div>
+    </section>
+
+    <section class="intel-grid">
+      <article class="panel intel-card">
+        <div class="section-head"><div><div class="eyebrow">V5 INTELLIGENCE</div><h2>Top események</h2></div><span class="pill" id="intelCount">0</span></div>
+        <div id="intelList" class="intel-list"><div class="empty">Nincs elemzett esemény.</div></div>
+      </article>
+      <article class="panel intel-card">
+        <div class="section-head"><div><div class="eyebrow">MENTETT HELYEK</div><h2>Kedvenc fotópontok</h2></div><button id="clearSpotsBtn" class="secondary small-btn" type="button">Törlés</button></div>
+        <div id="savedSpots" class="intel-list"><div class="empty">Még nincs mentett hely.</div></div>
+      </article>
+      <article class="panel intel-card">
+        <div class="section-head"><div><div class="eyebrow">NAPLÓ</div><h2>Korábbi tranzitok</h2></div><button id="clearHistoryBtn" class="secondary small-btn" type="button">Törlés</button></div>
+        <div id="historyList" class="intel-list"><div class="empty">Még nincs naplózott esemény.</div></div>
+      </article>
+    </section>
+
     <section class="panel diagnostics">
       <div class="section-head">
         <div><div class="eyebrow">RENDSZER</div><h2>Élő diagnosztika</h2></div>
@@ -156,6 +204,7 @@
   </main>
 
   <footer>SkyTransit · személyes fotós/megfigyelő eszköz · ADS-B: ADSB.lol · égitest-számítás: Astronomy Engine</footer>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/app.js"></script>
 </body>
 </html>

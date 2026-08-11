@@ -15,7 +15,13 @@
     astroReady: false,
     targetMode: 'auto',
     animationTick: 0,
-    lastFetchOk: false
+    lastFetchOk: false,
+    weather: null,
+    map: null,
+    mapLayer: null,
+    showAllPlanes: true,
+    savedSpots: JSON.parse(localStorage.getItem('skytransit.savedSpots') || '[]'),
+    history: JSON.parse(localStorage.getItem('skytransit.history') || '[]')
   };
 
   const R_EARTH = 6371000;
@@ -172,6 +178,60 @@
     $(subId).textContent = `${item.plane.flight || item.plane.registration || item.plane.hex} · ${item.isHit ? 'találat' : item.isNear ? 'közel' : 'figyelve'}`;
   }
 
+
+  const WINGSPAN_M = {
+    A20N:35.8,A21N:35.8,A319:35.8,A320:35.8,A321:35.8,B738:35.8,B737:35.8,B739:35.8,
+    B38M:35.9,B39M:35.9,B744:64.4,B748:68.4,B772:60.9,B773:60.9,B77W:64.8,B788:60.1,B789:60.1,
+    B78X:68.3,A332:60.3,A333:60.3,A339:64.0,A343:60.3,A359:64.8,A35K:64.8,A388:79.8,E190:28.7,E195:28.7,
+    CRJ9:24.9,AT72:27.1,DH8D:28.4,C172:11.0
+  };
+
+  function wingspanFor(type){ return WINGSPAN_M[String(type||'').toUpperCase()] || 36; }
+  function bearingText(deg){ const dirs=['É','ÉK','K','DK','D','DNY','NY','ÉNY']; return dirs[Math.round(wrap360(deg)/45)%8]; }
+  function photoMetrics(c){
+    if(!c) return null;
+    const range=Math.max(100,c.ac.rangeM);
+    const wing=wingspanFor(c.plane.type);
+    const apparentDeg=rad2deg(2*Math.atan((wing/2)/range));
+    const focal=Number($('focal')?.value||600);
+    const sensor=Number($('sensor')?.value||23.5);
+    const fovDeg=rad2deg(2*Math.atan(sensor/(2*focal)));
+    const framePct=clamp(apparentDeg/fovDeg*100,0,999);
+    const bodyDiameter=c.celestial.radiusDeg*2;
+    const bodyPct=clamp(bodyDiameter/fovDeg*100,0,999);
+    return {wing,apparentDeg,fovDeg,framePct,bodyPct};
+  }
+
+  function weatherFactor(){
+    const w=state.weather?.current; if(!w) return 0.78;
+    const cloud=Number(w.cloud_cover??50); const vis=Number(w.visibility??10000); const wind=Number(w.wind_speed_10m??15);
+    return clamp((1-cloud/120)*0.62 + clamp(vis/20000,0,1)*0.25 + (1-clamp(wind/55,0,1))*0.13,0.08,1);
+  }
+
+  function scoreCandidate(c){
+    const center=clamp(1-c.sep/Math.max(0.12,c.hitLimit*3),0,1);
+    const elevation=clamp((c.celestial.alt+2)/55,0,1);
+    const freshness=clamp(1-Number(c.plane.seenPosSec??c.plane.seenSec??8)/20,0,1);
+    const range=clamp(1-Math.max(0,c.ac.rangeM-25000)/180000,0,1);
+    const stability=clamp(1-Math.abs(Number(c.plane.verticalRateFpm||0))/4500,0.25,1);
+    const score=(center*.44+elevation*.16+freshness*.13+range*.11+stability*.06+weatherFactor()*.10)*100;
+    return Math.round(clamp(score,0,100));
+  }
+
+  function perfectSpotFor(c){
+    if(!c||!state.observer) return null;
+    const eastAng=deg2rad(signedAngleDiff(c.ac.az,c.celestial.az)*Math.cos(deg2rad(c.celestial.alt)));
+    const northAng=deg2rad(c.ac.alt-c.celestial.alt);
+    const east=-eastAng*c.ac.rangeM;
+    const north=-northAng*c.ac.rangeM;
+    const distance=Math.hypot(east,north);
+    if(!Number.isFinite(distance)||distance<8) return {distance:0,bearing:0,lat:state.observer.lat,lon:state.observer.lon};
+    const capped=Math.min(distance,5000);
+    const bearing=wrap360(rad2deg(Math.atan2(east,north)));
+    const p=destinationPoint(state.observer.lat,state.observer.lon,bearing,capped);
+    return {distance:capped,bearing,lat:p.lat,lon:p.lon,rawDistance:distance};
+  }
+
   function analyze() {
     if (!state.observer || !state.astroReady) return;
     const now = new Date();
@@ -188,11 +248,16 @@
     }
 
     out.sort((a, b) => (b.isHit - a.isHit) || (b.isNear - a.isNear) || a.sep - b.sep || a.t - b.t);
-    state.candidates = out.slice(0, 60);
+    state.candidates = out.slice(0, 60).map(c => ({ ...c, score: scoreCandidate(c) }));
+    state.candidates.forEach(c => { c.spot = perfectSpotFor(c); c.photo = photoMetrics(c); });
+    state.candidates.sort((a,b) => (b.isHit-a.isHit) || (b.isNear-a.isNear) || (b.score-a.score) || a.t-b.t);
     updateSummaries();
     renderHero();
     renderCandidates();
     renderTransitMeta();
+    renderPro();
+    renderIntel();
+    renderMap();
     maybeAlert();
   }
 
@@ -215,6 +280,107 @@
       setLive('error', e.message);
       $('provider').textContent = 'ADSB.lol hiba';
       $('lastUpdate').textContent = new Date().toLocaleTimeString('hu-HU');
+    }
+  }
+
+
+  async function fetchWeather() {
+    if (!state.observer) return;
+    try {
+      const r = await fetch(`/api/weather?lat=${encodeURIComponent(state.observer.lat)}&lon=${encodeURIComponent(state.observer.lon)}`, { cache:'no-store' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      state.weather = data;
+      renderWeather();
+      analyze();
+    } catch (e) {
+      $('weatherText').textContent = 'Időjárási adat nem érhető el';
+    }
+  }
+
+  function renderWeather() {
+    const w = state.weather?.current;
+    if (!w) return;
+    const cloud = Number(w.cloud_cover ?? 0), vis = Number(w.visibility ?? 0), wind = Number(w.wind_speed_10m ?? 0);
+    const score = Math.round(weatherFactor() * 100);
+    $('weatherScore').textContent = `${score}/100`;
+    $('weatherText').textContent = score >= 80 ? 'kiváló fotós idő' : score >= 60 ? 'jó / változó körülmények' : score >= 40 ? 'közepes körülmények' : 'gyenge fotós idő';
+    $('cloudValue').textContent = `${Math.round(cloud)}%`;
+    $('visibilityValue').textContent = `${(vis / 1000).toFixed(1)} km`;
+    $('windValue').textContent = `${Math.round(wind)} km/h`;
+  }
+
+  function renderPro() {
+    const c = getPrimaryCandidate();
+    if (!c) {
+      $('photoAdvice').textContent = 'A legjobb jelölt fotós becslése itt jelenik meg.';
+      $('spotMain').textContent = '—';
+      $('spotSub').textContent = 'Megbecsüljük, merre érdemes elmozdulni a középpontos tranzithoz.';
+      return;
+    }
+    c.photo = photoMetrics(c);
+    c.spot = perfectSpotFor(c);
+    const p = c.photo, score = c.score ?? scoreCandidate(c);
+    const safety = c.bodyKey === 'sun' ? ' ☀ NAPSZŰRŐ KÖTELEZŐ.' : '';
+    $('photoAdvice').innerHTML = `<b>${c.bodyName} · ${escapeHtml(c.plane.flight || c.plane.registration || c.plane.hex)}</b> · fotóesély <b>${score}/100</b> · gép ~${p.apparentDeg.toFixed(3)}° · képszélesség ~${p.framePct.toFixed(1)}% · korong ~${p.bodyPct.toFixed(1)}% a képszélességből.${safety}`;
+    if (c.spot && c.spot.distance > 0) {
+      $('spotMain').innerHTML = `<span class="spot-distance">${Math.round(c.spot.distance)} m</span> ${bearingText(c.spot.bearing)} (${Math.round(c.spot.bearing)}°)`;
+      $('spotSub').textContent = `Becsült elmozdulás a középpontosabb ${c.bodyName.toLowerCase()}-tranzithoz. Nagy távolságnál ez közelítő javaslat.`;
+    } else {
+      $('spotMain').textContent = '🎯 Már közel középen';
+      $('spotSub').textContent = 'A jelenlegi pozíció nagyon közel van a számított optimális vonalhoz.';
+    }
+  }
+
+  function renderIntel() {
+    const arr = getVisibleCandidates().filter(c => c.isHit || c.isNear).slice(0, 8);
+    $('intelCount').textContent = String(arr.length);
+    $('intelList').innerHTML = arr.length ? arr.map(c => `<div class="intel-item"><div class="intel-row"><div><div class="intel-title">${c.bodyKey === 'moon' ? '🌙' : '☀'} ${escapeHtml(c.plane.flight || c.plane.registration || c.plane.hex)} · ${formatTime(c.t)}</div><div class="intel-sub">${c.bodyName} · ${c.sep.toFixed(3)}° · ${Math.round(c.plane.altitudeFt || 0).toLocaleString('hu-HU')} ft · ${c.spot && c.spot.distance ? `Perfect Spot ${Math.round(c.spot.distance)} m ${bearingText(c.spot.bearing)}` : 'hely megfelelő'}</div></div><div class="score ${c.score < 55 ? 'low' : c.score < 75 ? 'mid' : ''}">${c.score}</div></div><div class="score-bar"><i style="width:${c.score}%"></i></div></div>`).join('') : '<div class="empty">Nincs közeli, rangsorolható esemény.</div>';
+    renderSavedSpots();
+    renderHistory();
+  }
+
+  function renderSavedSpots() {
+    $('savedSpots').innerHTML = state.savedSpots.length ? state.savedSpots.slice().reverse().map(x => `<div class="intel-item"><div class="intel-title">★ ${escapeHtml(x.name)}</div><div class="intel-sub">${x.lat.toFixed(5)}, ${x.lon.toFixed(5)} · ${new Date(x.time).toLocaleString('hu-HU')}</div></div>`).join('') : '<div class="empty">Még nincs mentett hely.</div>';
+  }
+
+  function renderHistory() {
+    $('historyList').innerHTML = state.history.length ? state.history.slice().reverse().slice(0, 12).map(x => `<div class="intel-item"><div class="intel-title">${x.body === 'Hold' ? '🌙' : '☀'} ${escapeHtml(x.flight)} · ${x.score}/100</div><div class="intel-sub">${new Date(x.time).toLocaleString('hu-HU')} · eltérés ${Number(x.sep).toFixed(3)}°</div></div>`).join('') : '<div class="empty">Még nincs naplózott esemény.</div>';
+  }
+
+  function ensureMap() {
+    if (state.map || !window.L) return;
+    state.map = L.map('map', { zoomControl:true }).setView([47.5, 19.0], 7);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:18, attribution:'&copy; OpenStreetMap contributors' }).addTo(state.map);
+    state.mapLayer = L.layerGroup().addTo(state.map);
+  }
+
+  function planeIcon(c) {
+    const bg = c?.bodyKey === 'moon' ? '#dceeff' : c?.bodyKey === 'sun' ? '#ffc857' : '#4be3ff';
+    return L.divIcon({ className:'', html:`<div class="target-icon" style="border-color:${bg};box-shadow:0 0 12px ${bg}80">✈</div>`, iconSize:[28,28], iconAnchor:[14,14] });
+  }
+
+  function renderMap() {
+    ensureMap();
+    if (!state.map || !state.observer) return;
+    state.mapLayer.clearLayers();
+    L.circleMarker([state.observer.lat, state.observer.lon], { radius:7, weight:2, color:'#62e6a7', fillColor:'#62e6a7', fillOpacity:.8 }).bindPopup('<b>📍 Saját helyzet</b>').addTo(state.mapLayer);
+    const visible = getVisibleCandidates(), selected = getPrimaryCandidate(), byHex = new Map();
+    visible.slice(0, 30).forEach(c => { if (!byHex.has(c.plane.hex) || c.score > (byHex.get(c.plane.hex)?.score || 0)) byHex.set(c.plane.hex, c); });
+    const planes = state.showAllPlanes ? state.aircraft.slice(0, 120) : Array.from(byHex.values()).map(c => c.plane);
+    planes.forEach(pl => {
+      const c = byHex.get(pl.hex), pos = aircraftHorizontal(pl, state.observer, 0);
+      if (!pos) return;
+      const m = L.marker([pos.lat, pos.lon], { icon:planeIcon(c) }).addTo(state.mapLayer);
+      m.bindPopup(`<div class="map-popup"><b>${escapeHtml(pl.flight || pl.registration || pl.hex)}</b><br><small>${escapeHtml(pl.type || '')} · ${Math.round(pl.altitudeFt || 0).toLocaleString('hu-HU')} ft · ${formatKmh(pl.groundSpeedKt)}</small>${c ? `<br>${c.bodyKey === 'moon' ? '🌙' : '☀'} ${c.bodyName} · <span class="map-score">${c.score}/100</span> · ETA ${formatTime(c.t)}` : ''}</div>`);
+      if (c && (c.isHit || c.isNear)) {
+        const p2 = destinationPoint(pos.lat, pos.lon, pl.trackDeg, pl.groundSpeedKt * KT_TO_MPS * Math.min(c.t + 60, 600));
+        L.polyline([[pos.lat, pos.lon], [p2.lat, p2.lon]], { weight:2, opacity:.7, dashArray:'8 8', color:c.bodyKey === 'moon' ? '#dceeff' : '#ffc857' }).addTo(state.mapLayer);
+      }
+    });
+    if (selected?.spot) {
+      L.marker([selected.spot.lat, selected.spot.lon], { icon:L.divIcon({ className:'', html:'<div class="spot-icon">🎯</div>', iconSize:[26,26], iconAnchor:[13,13] }) }).bindPopup(`<b>Perfect Spot</b><br>${Math.round(selected.spot.distance)} m ${bearingText(selected.spot.bearing)}`).addTo(state.mapLayer);
+      L.polyline([[state.observer.lat, state.observer.lon], [selected.spot.lat, selected.spot.lon]], { color:'#62e6a7', weight:3, dashArray:'5 7' }).addTo(state.mapLayer);
     }
   }
 
@@ -506,6 +672,12 @@
     } else {
       $('alertState').textContent = `${e.bodyName} figyelés`; 
     }
+    if (sec <= 1 && sec >= -3 && !state.history.some(x => x.key === key)) {
+      state.history.push({ key, body:e.bodyName, flight:e.plane.flight||e.plane.registration||e.plane.hex, score:e.score||scoreCandidate(e), sep:e.sep, time:e.eventTime.getTime() });
+      state.history = state.history.slice(-50);
+      localStorage.setItem('skytransit.history', JSON.stringify(state.history));
+      renderHistory();
+    }
   }
 
   function startPolling() {
@@ -529,6 +701,7 @@
       $('locateBtn').textContent = 'GPS frissítése';
       updateCelestialNow();
       fetchAircraft();
+      fetchWeather();
       startPolling();
     }, err => {
       $('locateBtn').textContent = 'GPS használata';
@@ -568,6 +741,14 @@
     bind('lookahead', 'lookaheadLabel', v => v);
     bind('margin', 'marginLabel', v => Number(v).toFixed(2));
     bind('interval', 'intervalLabel', v => v, false);
+    $('focal').addEventListener('input', () => { $('focalLabel').textContent = $('focal').value; renderPro(); });
+    $('sensor').addEventListener('change', renderPro);
+    $('qualityTarget').addEventListener('change', renderPro);
+    $('centerMapBtn').addEventListener('click', () => { if (state.map && state.observer) state.map.setView([state.observer.lat, state.observer.lon], 10); });
+    $('toggleAllPlanesBtn').addEventListener('click', () => { state.showAllPlanes = !state.showAllPlanes; $('toggleAllPlanesBtn').textContent = `Minden gép: ${state.showAllPlanes ? 'be' : 'ki'}`; renderMap(); });
+    $('saveSpotBtn').addEventListener('click', () => { const c = getPrimaryCandidate(), sp = c?.spot || state.observer; if (!sp) return; state.savedSpots.push({ name:c ? `${c.bodyName} · ${c.plane.flight || c.plane.registration || c.plane.hex}` : 'Saját hely', lat:sp.lat, lon:sp.lon, time:Date.now() }); localStorage.setItem('skytransit.savedSpots', JSON.stringify(state.savedSpots)); renderSavedSpots(); });
+    $('clearSpotsBtn').addEventListener('click', () => { state.savedSpots = []; localStorage.removeItem('skytransit.savedSpots'); renderSavedSpots(); });
+    $('clearHistoryBtn').addEventListener('click', () => { state.history = []; localStorage.removeItem('skytransit.history'); renderHistory(); });
   }
 
   function waitAstro() {
@@ -598,6 +779,9 @@
 
   wire();
   waitAstro();
+  ensureMap();
+  renderSavedSpots();
+  renderHistory();
   setMode('auto');
   requestAnimationFrame(animate);
   setInterval(() => { updateCelestialNow(); renderHero(); maybeAlert(); }, 1000);

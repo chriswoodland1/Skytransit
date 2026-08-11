@@ -100,6 +100,21 @@ async function handleAircraft(reqUrl, res) {
   }
 }
 
+async function handleWeather(reqUrl, res) {
+  const lat = Number(reqUrl.searchParams.get('lat'));
+  const lon = Number(reqUrl.searchParams.get('lon'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return send(res, 400, JSON.stringify({ error: 'Invalid lat/lon' }));
+  }
+  try {
+    const upstream = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(5)}&longitude=${lon.toFixed(5)}&current=temperature_2m,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,weather_code&hourly=cloud_cover,visibility,wind_speed_10m,weather_code&forecast_days=2&timezone=auto`;
+    const data = await fetchJson(upstream, 10000);
+    send(res, 200, JSON.stringify({ ...data, provider: 'Open-Meteo' }));
+  } catch (err) {
+    send(res, 502, JSON.stringify({ error: err.message, provider: 'Open-Meteo' }));
+  }
+}
+
 function serveStatic(reqUrl, res) {
   let pathname = decodeURIComponent(reqUrl.pathname);
   if (pathname === '/') pathname = '/index.html';
@@ -123,6 +138,7 @@ const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (reqUrl.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, service: 'SkyTransit' }));
   if (reqUrl.pathname === '/api/aircraft') return handleAircraft(reqUrl, res);
+  if (reqUrl.pathname === '/api/weather') return handleWeather(reqUrl, res);
   serveStatic(reqUrl, res);
 });
 
