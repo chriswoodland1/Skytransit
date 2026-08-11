@@ -1,8 +1,8 @@
 {
   "name": "skytransit-live",
-  "version": "1.0.0",
+  "version": "7.0.0-beta.1",
   "private": true,
-  "description": "Live Sun/Moon aircraft transit predictor using ADSB.lol and Astronomy Engine",
+  "description": "SkyTransit V7 Beta with protected Pro access",
   "scripts": {
     "start": "node server.js",
     "test": "node tests.js"

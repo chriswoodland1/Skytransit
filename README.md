@@ -1,27 +1,15 @@
-# SkyTransit V5 Pro
+# SkyTransit V7 Beta
 
-SkyTransit V5 Pro is a mobile-first web app for predicting short-term aircraft transits across the Moon or Sun using live ADS-B data and the observer's GPS position.
+SkyTransit is a mobile-first Sun/Moon aircraft-transit predictor. V7 Beta adds a public product page, free beta registration and login, a Beta Access gate, and a server-protected `/app` Pro experience.
 
-## Included
+## V7 access model
 
-- Moon / Sun / automatic target mode
-- Live ADS-B aircraft feed through ADSB.lol
-- Sun and Moon horizontal coordinates with Astronomy Engine
-- Animated sky dial and transit-sphere visualization
-- Live Leaflet / OpenStreetMap radar with aircraft and projected tracks
-- Perfect Spot estimate: suggested movement direction/distance for a more central transit
-- Photo Pro settings: focal length, sensor size, estimated apparent aircraft size and frame coverage
-- 0-100 intelligence score based on alignment, elevation, ADS-B freshness, range, trajectory stability and weather
-- Open-Meteo cloud cover, visibility and wind integration
-- Saved photo spots using browser local storage
-- Transit history using browser local storage
-- Sound alert for imminent predicted hits
-
-## Important
-
-Aircraft movement is extrapolated from the latest ADS-B position, ground speed, track and vertical rate. Turns, wind, delayed ADS-B messages, missing data and GPS error can move the real transit away from the predicted line. Perfect Spot is therefore an estimate, not a surveying-grade position.
-
-Never observe or photograph the Sun through optical equipment without a proper certified solar filter intended for the equipment being used.
+- `/` is the public landing page, including placeholders for real app screenshots.
+- `/beta-access` provides free beta registration and login.
+- `/app` and live data APIs require a valid signed session.
+- Passwords for beta users are salted and hashed with Node.js `scrypt` before storage.
+- Sessions are short, signed, seven-day `HttpOnly`/`SameSite=Strict` cookies. Production cookies are also `Secure`.
+- `erdeikrisztian95@gmail.com` is the reserved admin identity. Its role is assigned only after a successful server-side comparison with `ADMIN_PASSWORD`; the admin password is never stored in this repository.
 
 ## Run locally
 
@@ -31,22 +19,36 @@ Requires Node.js 18+.
 npm start
 ```
 
-Open `http://localhost:8787`.
+Open `http://localhost:8787`. In local development, a random session secret is created at each start, so existing sessions intentionally expire when the process restarts.
 
-## Render deployment
+## Required Render environment variables
 
-Use a Render **Web Service**.
+Set these in **Render → Service → Environment**. Never commit their values.
 
-- Language: Node
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | Yes | Password for `erdeikrisztian95@gmail.com`. Use a unique password of at least 16 characters. |
+| `SESSION_SECRET` | Yes | Stable random secret, ideally 32+ bytes, used to sign sessions. Changing it signs everyone out. |
+| `NODE_ENV` | Yes | Set to `production` so secure production behavior is enforced. |
+| `USER_DATA_FILE` | Recommended | Path to persistent user storage, e.g. `/var/data/users.json`. |
+
+For beta accounts to survive Render deploys/restarts, attach a Render persistent disk mounted at `/var/data` and set `USER_DATA_FILE=/var/data/users.json`. Without a persistent disk, the service still works, but beta registrations stored on the ephemeral filesystem can be lost on redeploy.
+
+## Render service settings
+
+- Runtime: Node
 - Build command: `npm install`
 - Start command: `npm start`
-- Root Directory: blank when these files are in the repository root
+- Health check path: `/health`
 
-The server respects Render's `PORT` environment variable automatically.
+## Tests
 
-## Data sources
+```bash
+npm test
+```
 
-- Aircraft: ADSB.lol
-- Weather: Open-Meteo
-- Astronomy: Astronomy Engine
-- Map: Leaflet + OpenStreetMap tiles
+The suite covers math helpers, public landing access, the protected `/app` redirect, registration, password non-disclosure, signed sessions, the reserved admin flow, logout, and authentication on live app APIs.
+
+## Prediction disclaimer
+
+Aircraft movement is extrapolated from the latest ADS-B position, speed, track, and vertical rate. Turns, wind, delayed data, missing data, and GPS error can move the real transit away from the predicted line. Never observe or photograph the Sun through optical equipment without a suitable certified solar filter.
