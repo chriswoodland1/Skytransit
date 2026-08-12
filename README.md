@@ -1,8 +1,10 @@
-# SkyTransit V7.1 Beta
+# SkyTransit V7.2 Beta
 
 SkyTransit is a mobile-first Sun/Moon aircraft-transit predictor. V7 Beta adds a public product page, free beta registration and login, a Beta Access gate, and a server-protected `/app` Pro experience.
 
 V7.1 adds a protected admin registration overview, optional SMTP notification for each new registration, and a remembered Hungarian/English/German/Spanish language selector across the public, access, Pro, and admin interfaces.
+
+V7.2 moves registration, login, and admin user tracking to persistent Supabase PostgreSQL storage. Production startup fails safely when `DATABASE_URL` is absent or the database/table cannot be reached, preventing silent fallback to Render's ephemeral filesystem.
 
 ## V7 access model
 
@@ -34,7 +36,7 @@ Set these in **Render → Service → Environment**. Never commit their values.
 | `ADMIN_PASSWORD` | Yes | Password for `erdeikrisztian95@gmail.com`. Use a unique password of at least 16 characters. |
 | `SESSION_SECRET` | Yes | Stable random secret, ideally 32+ bytes, used to sign sessions. Changing it signs everyone out. |
 | `NODE_ENV` | Yes | Set to `production` so secure production behavior is enforced. |
-| `USER_DATA_FILE` | Recommended | Path to persistent user storage, e.g. `/var/data/users.json`. |
+| `DATABASE_URL` | Yes | Supabase Session pooler PostgreSQL URI with `?sslmode=require`. |
 | `SMTP_HOST` | For email | SMTP server, for Gmail use `smtp.gmail.com`. |
 | `SMTP_PORT` | For email | SMTP port, for Gmail use `465`. |
 | `SMTP_SECURE` | For email | Use `true` with port 465. |
@@ -43,7 +45,7 @@ Set these in **Render → Service → Environment**. Never commit their values.
 | `SMTP_FROM` | Optional | Sender address; defaults to `SMTP_USER`. |
 | `NOTIFY_EMAIL` | Optional | Registration notification recipient; defaults to the reserved admin email. |
 
-For beta accounts to survive Render deploys/restarts, attach a Render persistent disk mounted at `/var/data` and set `USER_DATA_FILE=/var/data/users.json`. Without a persistent disk, the service still works, but beta registrations stored on the ephemeral filesystem can be lost on redeploy.
+Run `supabase-schema.sql` once in the Supabase SQL Editor before deployment. The database connection is server-only and is never sent to the browser. Local development without `DATABASE_URL` retains a file-backed store for convenience; production never falls back to that store.
 
 ## Render service settings
 
@@ -58,7 +60,7 @@ For beta accounts to survive Render deploys/restarts, attach a Render persistent
 npm test
 ```
 
-The suite covers math helpers, public landing access, protected `/app` and `/admin` routes, registration, password non-disclosure, signed sessions, admin list sanitization, language assets, the reserved admin flow, logout, and authentication on live app APIs.
+The suite uses the same storage interface with an isolated in-memory adapter and covers registration persistence, login, password non-disclosure, protected `/app` and `/admin` routes, signed sessions, admin list sanitization, language assets, logout, and live API authentication.
 
 ## Prediction disclaimer
 

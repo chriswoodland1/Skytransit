@@ -4,22 +4,26 @@ const os = require('os');
 const path = require('path');
 
 const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skytransit-v7-'));
+delete process.env.DATABASE_URL;
 process.env.USER_DATA_FILE = path.join(testDir, 'users.json');
 process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-characters';
 process.env.ADMIN_PASSWORD = 'test-only-admin-password';
 delete process.env.SMTP_HOST; delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
 const { createServer, ADMIN_EMAIL } = require('./server');
+const { createUserStore, MemoryUserStore } = require('./user-store');
 
 const D = Math.PI / 180, R = 180 / Math.PI, RE = 6371000;
 function destinationPoint(lat, lon, bearingDeg, distanceM) { const p1=lat*D,l1=lon*D,br=bearingDeg*D,d=distanceM/RE; const p2=Math.asin(Math.sin(p1)*Math.cos(d)+Math.cos(p1)*Math.sin(d)*Math.cos(br)); const l2=l1+Math.atan2(Math.sin(br)*Math.sin(d)*Math.cos(p1),Math.cos(d)-Math.sin(p1)*Math.sin(p2)); return {lat:p2*R,lon:((l2*R+540)%360)-180}; }
 function angularSep(aAz,aAlt,bAz,bAlt) { const a1=aAlt*D,a2=bAlt*D,dAz=(aAz-bAz)*D; return Math.acos(Math.max(-1,Math.min(1,Math.sin(a1)*Math.sin(a2)+Math.cos(a1)*Math.cos(a2)*Math.cos(dAz))))*R; }
 
 async function run() {
+  assert.throws(() => createUserStore({ production: true, databaseUrl: '' }), /DATABASE_URL/);
   const p = destinationPoint(0, 0, 90, 111194.9);
   assert(Math.abs(p.lat) < 0.01); assert(Math.abs(p.lon - 1) < 0.01);
   assert(angularSep(0,45,0,45) < 1e-6); assert(Math.abs(angularSep(0,0,90,0) - 90) < 1e-6);
 
-  const server = createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const userStore = new MemoryUserStore();
+  const server = createServer({ userStore }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     let response = await fetch(`${base}/`); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7\.1 Beta/);
@@ -30,10 +34,11 @@ async function run() {
 
     response = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ name: 'Beta Tesztelő', email: 'beta@example.com', password: 'long-test-password' }) });
     assert.equal(response.status, 201); const betaCookie = response.headers.get('set-cookie').split(';')[0]; assert.match(response.headers.get('set-cookie'), /HttpOnly/); assert.match(response.headers.get('set-cookie'), /SameSite=Strict/);
-    response = await fetch(`${base}/app`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7\.1 Beta Pro/);
+    response = await fetch(`${base}/app`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.match(await response.text(), /SkyTransit V7\.2 Beta Pro/);
     response = await fetch(`${base}/api/session`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 200); assert.equal((await response.json()).user.role, 'beta');
     response = await fetch(`${base}/api/admin/users`, { headers: { cookie: betaCookie } }); assert.equal(response.status, 403);
-    const stored = fs.readFileSync(process.env.USER_DATA_FILE, 'utf8'); assert(!stored.includes('long-test-password')); assert(stored.includes('passwordHash'));
+    const stored = JSON.stringify(userStore.users); assert(!stored.includes('long-test-password')); assert(stored.includes('passwordHash'));
+    response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ email: 'beta@example.com', password: 'long-test-password' }) }); assert.equal(response.status, 200);
 
     response = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ email: ADMIN_EMAIL, password: 'another-password' }) }); assert.equal(response.status, 403);
     response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ email: ADMIN_EMAIL, password: 'wrong-password' }) }); assert.equal(response.status, 401);
