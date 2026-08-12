@@ -2,7 +2,7 @@
 
 SkyTransit is a mobile-first Sun/Moon aircraft-transit predictor. V7 Beta adds a public product page, free beta registration and login, a Beta Access gate, and a server-protected `/app` Pro experience.
 
-V7.1 adds a protected admin registration overview, optional SMTP notification for each new registration, and a remembered Hungarian/English/German/Spanish language selector across the public, access, Pro, and admin interfaces.
+V7.1 adds a protected admin registration overview, registration notifications, and a remembered Hungarian/English/German/Spanish language selector across the public, access, Pro, and admin interfaces. V7.2.1 sends notifications through the Brevo HTTPS API so they work on Render free services where outbound SMTP ports are blocked.
 
 V7.2 moves registration, login, and admin user tracking to persistent Supabase PostgreSQL storage. Production startup fails safely when `DATABASE_URL` is absent or the database/table cannot be reached, preventing silent fallback to Render's ephemeral filesystem.
 
@@ -37,12 +37,9 @@ Set these in **Render → Service → Environment**. Never commit their values.
 | `SESSION_SECRET` | Yes | Stable random secret, ideally 32+ bytes, used to sign sessions. Changing it signs everyone out. |
 | `NODE_ENV` | Yes | Set to `production` so secure production behavior is enforced. |
 | `DATABASE_URL` | Yes | Supabase Session pooler PostgreSQL URI with `?sslmode=require`. |
-| `SMTP_HOST` | For email | SMTP server, for Gmail use `smtp.gmail.com`. |
-| `SMTP_PORT` | For email | SMTP port, for Gmail use `465`. |
-| `SMTP_SECURE` | For email | Use `true` with port 465. |
-| `SMTP_USER` | For email | SMTP/Gmail account address. |
-| `SMTP_PASS` | For email | SMTP password; for Gmail use an App Password, never the normal account password. |
-| `SMTP_FROM` | Optional | Sender address; defaults to `SMTP_USER`. |
+| `BREVO_API_KEY` | For email | Brevo API key (`xkeysib-...`), stored only in Render. Do not use an SMTP key. |
+| `BREVO_SENDER_EMAIL` | For email | Sender address verified in Brevo. |
+| `BREVO_SENDER_NAME` | Optional | Sender name; defaults to `SkyTransit`. |
 | `NOTIFY_EMAIL` | Optional | Registration notification recipient; defaults to the reserved admin email. |
 
 Run `supabase-schema.sql` once in the Supabase SQL Editor before deployment. The database connection is server-only and is never sent to the browser. Local development without `DATABASE_URL` retains a file-backed store for convenience; production never falls back to that store.

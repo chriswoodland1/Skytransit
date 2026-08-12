@@ -8,8 +8,8 @@ delete process.env.DATABASE_URL;
 process.env.USER_DATA_FILE = path.join(testDir, 'users.json');
 process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-characters';
 process.env.ADMIN_PASSWORD = 'test-only-admin-password';
-delete process.env.SMTP_HOST; delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
-const { createServer, ADMIN_EMAIL } = require('./server');
+delete process.env.BREVO_API_KEY; delete process.env.BREVO_SENDER_EMAIL; delete process.env.BREVO_SENDER_NAME;
+const { createServer, ADMIN_EMAIL, notifyRegistration } = require('./server');
 const { createUserStore, MemoryUserStore } = require('./user-store');
 
 const D = Math.PI / 180, R = 180 / Math.PI, RE = 6371000;
@@ -21,6 +21,16 @@ async function run() {
   const p = destinationPoint(0, 0, 90, 111194.9);
   assert(Math.abs(p.lat) < 0.01); assert(Math.abs(p.lon - 1) < 0.01);
   assert(angularSep(0,45,0,45) < 1e-6); assert(Math.abs(angularSep(0,0,90,0) - 90) < 1e-6);
+
+  process.env.BREVO_API_KEY = 'test-brevo-api-key'; process.env.BREVO_SENDER_EMAIL = 'sender@example.com'; process.env.BREVO_SENDER_NAME = 'SkyTransit';
+  let brevoRequest;
+  const notified = await notifyRegistration({ name: 'Beta Tesztelő', email: 'beta@example.com', createdAt: '2026-08-12T08:00:00.000Z' }, async (url, options) => {
+    brevoRequest = { url, options, body: JSON.parse(options.body) };
+    return { ok: true, status: 201, text: async () => JSON.stringify({ messageId: 'test-message' }) };
+  });
+  assert.equal(notified, true); assert.equal(brevoRequest.url, 'https://api.brevo.com/v3/smtp/email'); assert.equal(brevoRequest.options.method, 'POST');
+  assert.equal(brevoRequest.options.headers['api-key'], 'test-brevo-api-key'); assert.equal(brevoRequest.body.sender.email, 'sender@example.com'); assert.equal(brevoRequest.body.to[0].email, ADMIN_EMAIL); assert.match(brevoRequest.body.subject, /SkyTransit/);
+  delete process.env.BREVO_API_KEY; delete process.env.BREVO_SENDER_EMAIL; delete process.env.BREVO_SENDER_NAME;
 
   const userStore = new MemoryUserStore();
   const server = createServer({ userStore }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

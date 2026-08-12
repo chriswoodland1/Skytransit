@@ -3,7 +3,6 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const nodemailer = require('nodemailer');
 const { createUserStore } = require('./user-store');
 const { URL } = require('url');
 
@@ -15,7 +14,6 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const DATA_FILE = process.env.USER_DATA_FILE || path.join(__dirname, 'data', 'users.json');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-let mailTransport = null;
 let defaultUserStore = null;
 
 const mime = {
@@ -85,30 +83,32 @@ async function readBody(req) {
   try { return JSON.parse(raw || '{}'); } catch { throw new Error('INVALID_JSON'); }
 }
 
-function emailConfigured() { return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS); }
-function getMailTransport() {
-  if (!emailConfigured()) return null;
-  if (!mailTransport) mailTransport = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 465),
-    secure: String(process.env.SMTP_SECURE || 'true').toLowerCase() === 'true',
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-    disableFileAccess: true,
-    disableUrlAccess: true
-  });
-  return mailTransport;
+function emailProvider() {
+  return process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL ? 'brevo' : null;
 }
-async function notifyRegistration(user) {
-  const transport = getMailTransport(); if (!transport) return false;
+function emailConfigured() { return emailProvider() !== null; }
+async function notifyRegistration(user, fetchImpl = global.fetch) {
+  if (emailProvider() !== 'brevo') return false;
   const recipient = normalizeEmail(process.env.NOTIFY_EMAIL || ADMIN_EMAIL);
   const created = new Date(user.createdAt).toLocaleString('hu-HU', { timeZone: process.env.TZ || 'Europe/Budapest' });
-  await transport.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to: recipient,
-    subject: 'Új SkyTransit Beta regisztráció',
-    text: `Új felhasználó regisztrált.\n\nNév: ${user.name}\nE-mail: ${user.email}\nIdőpont: ${created}`,
-    html: `<h2>Új SkyTransit Beta regisztráció</h2><p><strong>Név:</strong> ${escapeHtml(user.name)}</p><p><strong>E-mail:</strong> ${escapeHtml(user.email)}</p><p><strong>Időpont:</strong> ${escapeHtml(created)}</p>`
+  const response = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'api-key': process.env.BREVO_API_KEY },
+    signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({
+      sender: { name: process.env.BREVO_SENDER_NAME || 'SkyTransit', email: normalizeEmail(process.env.BREVO_SENDER_EMAIL) },
+      to: [{ email: recipient }],
+      subject: 'Új SkyTransit Beta regisztráció',
+      textContent: `Új felhasználó regisztrált.\n\nNév: ${user.name}\nE-mail: ${user.email}\nIdőpont: ${created}`,
+      htmlContent: `<h2>Új SkyTransit Beta regisztráció</h2><p><strong>Név:</strong> ${escapeHtml(user.name)}</p><p><strong>E-mail:</strong> ${escapeHtml(user.email)}</p><p><strong>Időpont:</strong> ${escapeHtml(created)}</p>`
+    })
   });
+  const responseBody = await response.text();
+  if (!response.ok) {
+    let detail = responseBody.slice(0, 300);
+    try { detail = JSON.parse(responseBody).message || detail; } catch {}
+    throw new Error(`Brevo API ${response.status}: ${detail || 'request failed'}`);
+  }
   return true;
 }
 
@@ -203,7 +203,7 @@ function createServer(options = {}) {
       if (!session) return json(res, 401, { error: 'Authentication required' });
       if (session.role !== 'admin' || session.email !== ADMIN_EMAIL) return json(res, 403, { error: 'Admin access required' });
       let users; try { users = await userStore.listPublic(); } catch (error) { console.error('Admin user list failed:', error.message); return json(res, 503, { error: 'Database unavailable' }); }
-      return json(res, 200, { users, total: users.length, emailNotifications: emailConfigured() });
+      return json(res, 200, { users, total: users.length, emailNotifications: emailConfigured(), emailProvider: emailProvider() });
     }
     if (reqUrl.pathname === '/api/aircraft') return session ? handleAircraft(reqUrl, res) : json(res, 401, { error: 'Authentication required' });
     if (reqUrl.pathname === '/api/weather') return session ? handleWeather(reqUrl, res) : json(res, 401, { error: 'Authentication required' });
@@ -219,4 +219,4 @@ function createServer(options = {}) {
 if (require.main === module && process.exitCode !== 1) {
   defaultUserStore.ready().then(() => createServer().listen(PORT, '0.0.0.0', () => console.log(`SkyTransit V7.2 Beta running on http://localhost:${PORT}`))).catch(error => { console.error('Database startup check failed:', error.message); process.exitCode = 1; });
 }
-module.exports = { createServer, ADMIN_EMAIL };
+module.exports = { createServer, ADMIN_EMAIL, notifyRegistration };

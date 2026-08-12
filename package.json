@@ -1,6 +1,6 @@
 {
   "name": "skytransit-live",
-  "version": "7.2.0-beta.1",
+  "version": "7.2.1-beta.1",
   "private": true,
   "description": "SkyTransit V7.2 Beta with persistent Supabase PostgreSQL user storage",
   "scripts": {
@@ -11,7 +11,6 @@
     "node": ">=18"
   },
   "dependencies": {
-    "nodemailer": "^9.0.5",
     "postgres": "^3.4.9"
   }
 }
