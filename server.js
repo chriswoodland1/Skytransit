@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
+const { createUserStore } = require('./user-store');
 const { URL } = require('url');
 
 const PORT = Number(process.env.PORT || 8787);
@@ -15,6 +16,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const DATA_FILE = process.env.USER_DATA_FILE || path.join(__dirname, 'data', 'users.json');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 let mailTransport = null;
+let defaultUserStore = null;
 
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -27,6 +29,8 @@ if (IS_PRODUCTION && !process.env.SESSION_SECRET) {
   console.error('SESSION_SECRET must be configured in production.');
   process.exitCode = 1;
 }
+try { defaultUserStore = createUserStore({ dataFile: DATA_FILE, production: IS_PRODUCTION }); }
+catch (error) { console.error(error.message); process.exitCode = 1; }
 
 function send(res, code, body, type = 'application/json; charset=utf-8', headers = {}) {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store, private, max-age=0', 'Pragma': 'no-cache', 'Vary': 'Cookie', ...headers });
@@ -68,16 +72,6 @@ function sessionCookie(token, req, maxAge = Math.floor(SESSION_TTL_MS / 1000)) {
   const secure = IS_PRODUCTION || req.headers['x-forwarded-proto'] === 'https';
   return `skytransit_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
-function readUsers() {
-  try { const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); return Array.isArray(data.users) ? data.users : []; }
-  catch (error) { if (error.code !== 'ENOENT') console.error('User store read failed:', error.message); return []; }
-}
-function writeUsers(users) {
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  const temporary = `${DATA_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify({ users }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(temporary, DATA_FILE);
-}
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (error, key) => error ? reject(error) : resolve({ salt, hash: key.toString('hex') })));
 }
@@ -118,24 +112,24 @@ async function notifyRegistration(user) {
   return true;
 }
 
-async function handleRegister(req, res) {
+async function handleRegister(req, res, userStore) {
   try {
     const body = await readBody(req); const email = normalizeEmail(body.email); const password = String(body.password || ''); const name = String(body.name || '').trim().slice(0, 80);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json(res, 400, { error: 'Adj meg egy érvényes e-mail-címet.' });
     if (email === ADMIN_EMAIL) return json(res, 403, { error: 'Ehhez a címhez az admin belépést használd.' });
     if (password.length < 10 || password.length > 200) return json(res, 400, { error: 'A jelszó legalább 10 karakter legyen.' });
-    const users = readUsers(); if (users.some(user => user.email === email)) return json(res, 409, { error: 'Ezzel az e-mail-címmel már van fiók.' });
+    if (await userStore.findByEmail(email)) return json(res, 409, { error: 'Ezzel az e-mail-címmel már van fiók.' });
     const secured = await hashPassword(password);
     const record = { email, name: name || email.split('@')[0], salt: secured.salt, passwordHash: secured.hash, role: 'beta', createdAt: new Date().toISOString() };
-    users.push(record);
-    writeUsers(users);
+    try { await userStore.create(record); }
+    catch (error) { if (error.code === 'DUPLICATE_USER') return json(res, 409, { error: 'Ezzel az e-mail-címmel már van fiók.' }); throw error; }
     const user = { email, name: name || email.split('@')[0], role: 'beta' };
     notifyRegistration(record).catch(error => console.error('Registration email failed:', error.message));
     return json(res, 201, { user }, { 'Set-Cookie': sessionCookie(createSession(user), req) });
-  } catch (error) { return json(res, error.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'A regisztrációs kérés nem feldolgozható.' }); }
+  } catch (error) { console.error('Registration failed:', error.message); return json(res, error.message === 'PAYLOAD_TOO_LARGE' ? 413 : error.message === 'INVALID_JSON' ? 400 : 503, { error: 'A regisztrációs kérés nem feldolgozható.' }); }
 }
 
-async function handleLogin(req, res) {
+async function handleLogin(req, res, userStore) {
   try {
     const body = await readBody(req); const email = normalizeEmail(body.email); const password = String(body.password || '');
     let user = null; let valid = false;
@@ -144,13 +138,13 @@ async function handleLogin(req, res) {
       valid = safeEqual(password, process.env.ADMIN_PASSWORD);
       user = { email: ADMIN_EMAIL, name: 'Krisztián', role: 'admin' };
     } else {
-      const record = readUsers().find(item => item.email === email);
+      const record = await userStore.findByEmail(email);
       if (record) { valid = await verifyPassword(password, record); user = { email: record.email, name: record.name, role: 'beta' }; }
       else await hashPassword(password || 'invalid-password');
     }
     if (!valid) return json(res, 401, { error: 'Hibás e-mail-cím vagy jelszó.' });
     return json(res, 200, { user }, { 'Set-Cookie': sessionCookie(createSession(user), req) });
-  } catch { return json(res, 400, { error: 'A belépési kérés nem feldolgozható.' }); }
+  } catch (error) { console.error('Login failed:', error.message); return json(res, 503, { error: 'A belépési kérés nem feldolgozható.' }); }
 }
 
 function fetchJson(url, timeoutMs = 8000) {
@@ -192,18 +186,23 @@ function serveStatic(reqUrl, res) {
   return serveFile(pathname.slice(1), res, pathname.endsWith('.webmanifest'));
 }
 
-function createServer() {
+function createServer(options = {}) {
+  const userStore = options.userStore || defaultUserStore;
+  if (!userStore) throw new Error('User store is not configured.');
   return http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`); const session = readSession(req);
-    if (reqUrl.pathname === '/health') return json(res, 200, { ok: true, service: 'SkyTransit', version: '7-beta' });
-    if (reqUrl.pathname === '/api/auth/register' && req.method === 'POST') return handleRegister(req, res);
-    if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') return handleLogin(req, res);
+    if (reqUrl.pathname === '/health') {
+      try { await userStore.ready(); return json(res, 200, { ok: true, service: 'SkyTransit', version: '7.2-beta', storage: process.env.DATABASE_URL ? 'postgres' : 'file' }); }
+      catch { return json(res, 503, { ok: false, service: 'SkyTransit', error: 'Database unavailable' }); }
+    }
+    if (reqUrl.pathname === '/api/auth/register' && req.method === 'POST') return handleRegister(req, res, userStore);
+    if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') return handleLogin(req, res, userStore);
     if (reqUrl.pathname === '/api/auth/logout' && req.method === 'POST') return json(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', req, 0) });
     if (reqUrl.pathname === '/api/session') return session ? json(res, 200, { authenticated: true, user: { email: session.email, name: session.name, role: session.role } }) : json(res, 401, { authenticated: false });
     if (reqUrl.pathname === '/api/admin/users') {
       if (!session) return json(res, 401, { error: 'Authentication required' });
       if (session.role !== 'admin' || session.email !== ADMIN_EMAIL) return json(res, 403, { error: 'Admin access required' });
-      const users = readUsers().map(user => ({ email: user.email, name: user.name, role: user.role || 'beta', createdAt: user.createdAt })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      let users; try { users = await userStore.listPublic(); } catch (error) { console.error('Admin user list failed:', error.message); return json(res, 503, { error: 'Database unavailable' }); }
       return json(res, 200, { users, total: users.length, emailNotifications: emailConfigured() });
     }
     if (reqUrl.pathname === '/api/aircraft') return session ? handleAircraft(reqUrl, res) : json(res, 401, { error: 'Authentication required' });
@@ -217,5 +216,7 @@ function createServer() {
   });
 }
 
-if (require.main === module && process.exitCode !== 1) createServer().listen(PORT, '0.0.0.0', () => console.log(`SkyTransit V7 Beta running on http://localhost:${PORT}`));
+if (require.main === module && process.exitCode !== 1) {
+  defaultUserStore.ready().then(() => createServer().listen(PORT, '0.0.0.0', () => console.log(`SkyTransit V7.2 Beta running on http://localhost:${PORT}`))).catch(error => { console.error('Database startup check failed:', error.message); process.exitCode = 1; });
+}
 module.exports = { createServer, ADMIN_EMAIL };
